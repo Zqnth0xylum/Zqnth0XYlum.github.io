@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle+ ランダム本ガチャ</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f5f1e8;color:#222;font-family:system-ui,sans-serif}
+  main{width:min(90vw,420px);text-align:center;padding:24px 0}
+  h1{font-size:1.4rem}
+  .card{background:#fff;border-radius:16px;padding:32px 20px;box-shadow:0 4px 16px #0002;min-height:180px;display:flex;flex-direction:column;justify-content:center}
+  #genre{font-size:.8rem;color:#777}
+  #title{font-size:1.35rem;margin:12px 0}
+  #author{margin:0 0 20px}
+  a{color:#0066c0}
+  button{margin-top:24px;width:100%;padding:16px;font-size:1.1rem;border:0;border-radius:999px;background:#ff9900;font-weight:bold;cursor:pointer}
+  small{display:block;margin-top:16px;color:#666;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <h1>📚 Kindle+ ランダム本ガチャ</h1>
+  <div class="card" aria-live="polite">
+    <div id="genre"></div>
+    <h2 id="title"></h2>
+    <p id="author"></p>
+    <a id="link" target="_blank" rel="noopener">Amazonで見る</a>
+  </div>
+  <button id="btn" type="button">別の本を表示</button>
+  <small>2026年12月4日時点の紹介記事で読み放題対象とされた本です。<br>対象は入れ替わるため、借りる前にAmazonで確認してください。</small>
+</main>
+<script>
+// 本の追加・削除はここを編集: [ジャンル, タイトル, 著者, ASIN]
+const BOOKS = [
+  ["マンガ","薬屋のひとりごと","日向夏・ねこクラゲ","B0757MTWDV"],
+  ["マンガ","キングダム","原泰久","B009LHBVQ0"],
+  ["マンガ","【推しの子】","赤坂アカ×横槍メンゴ","B08BFW6GSV"],
+  ["マンガ","ウマ娘 シンデレラグレイ","久住太陽・杉浦理史","B08R6VPHC7"],
+  ["マンガ","ゆるキャン△","あfろ","B01853H0C4"],
+  ["マンガ","ぼっち・ざ・ろっく！","はまじあき","B07N3NRSKF"],
+  ["マンガ","僕の心のヤバイやつ","桜井のりお","B07J1T13WX"],
+  ["マンガ","わたしの幸せな結婚","顎木あくみ・高坂りと","B07X25T546"],
+  ["マンガ","黄泉のツガイ","荒川弘","B09Y8YB5DP"],
+  ["マンガ","オルクセン王国史","樽見京一郎・野上武志","B0CYKF95LK"],
+  ["マンガ","とんでもスキルで異世界放浪メシ","赤岸K・江口連","B07875C72X"],
+  ["マンガ","アンサングシンデレラ 病院薬剤師 葵みどり","荒井ママレ","B07K8FCH79"],
+  ["本","生成AIで世界はこう変わる","今井翔太","B0CM2YJ34N"],
+  ["本","2035 10年後のニッポン ホリエモンの未来予測大全","堀江貴文","B0C9HSTVPD"],
+  ["本","先読み!IT×ビジネス講座 ChatGPT 対話型AIが生み出す未来","古川渉一・酒井麻里子","B0BZY841LS"],
+  ["本","世界一流エンジニアの思考法","牛尾剛","B0CKSZV5DQ"],
+  ["ムック","生成AI最新 丸投げ仕事術 お得技ベストセレクション","晋遊舎","B0GX2W43CC"],
+  ["ムック","思考ゼロで使いこなす！ 生成AI超実践テクニック大全","晋遊舎","B0HHJY4QY6"]
+];
+const $ = id => document.getElementById(id);
+let current = -1;
+function show(){
+  // 直前と同じ本は選ばない
+  let i;
+  do { i = Math.floor(Math.random() * BOOKS.length); } while (i === current && BOOKS.length > 1);
+  current = i;
+  const [genre, title, author, asin] = BOOKS[i];
+  $("genre").textContent = genre;
+  $("title").textContent = title;
+  $("author").textContent = author;
+  $("link").href = "https://www.amazon.co.jp/dp/" + asin;
+}
+$("btn").addEventListener("click", show);
+show();
+</script>
+</body>
+</html>
