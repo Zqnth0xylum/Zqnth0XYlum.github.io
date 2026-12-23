@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ルービックキューブ</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  body{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#1c1f26;color:#eee;font-family:system-ui,sans-serif}
+  header{text-align:center;padding:12px;font-size:1.1rem;min-height:48px}
+  #stage{flex:1;min-height:0;position:relative;touch-action:none;perspective:1200px;overflow:hidden;cursor:grab}
+  #cube{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
+  .cubie,.face{position:absolute;transform-style:preserve-3d}
+  .face{background:#111;border-radius:8%;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+  .face i{position:absolute;inset:6%;border-radius:12%;pointer-events:none}
+  footer{display:flex;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  button{border:0;border-radius:999px;padding:16px;font-size:1.05rem;font-weight:bold;cursor:pointer}
+  #scramble{flex:1;background:#ff9900;color:#222}
+  #reset{background:#3a3f4b;color:#eee}
+  button:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<header id="status" aria-live="polite">読み込み中…</header>
+<div id="stage"><div id="cube"></div></div>
+<footer>
+  <button id="scramble" disabled>ランダムに崩す</button>
+  <button id="reset" disabled>そろえ直す</button>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const stage = $("stage"), cubeEl = $("cube");
+// 面: 法線と色 (CSS座標: x=右, y=下, z=手前)
+const FACES = [
+  {n:[1,0,0],  color:"#d32f2f", css:"rotateY(90deg)"},
+  {n:[-1,0,0], color:"#ff8a00", css:"rotateY(-90deg)"},
+  {n:[0,1,0],  color:"#ffd600", css:"rotateX(-90deg)"},
+  {n:[0,-1,0], color:"#f5f5f5", css:"rotateX(90deg)"},
+  {n:[0,0,1],  color:"#1faa59", css:""},
+  {n:[0,0,-1], color:"#1565c0", css:"rotateY(180deg)"}
+];
+let wasm, state, size = 60, busy = false;
+const cubies = [];
+
+// 3x3行列 (行優先)
+const mul = (a,b) => [0,1,2,3,4,5,6,7,8].map(i => {
+  const r = i/3|0, c = i%3;
+  return a[r*3]*b[c] + a[r*3+1]*b[3+c] + a[r*3+2]*b[6+c];
+});
+const apply = (m,v) => [0,1,2].map(r => m[r*3]*v[0] + m[r*3+1]*v[1] + m[r*3+2]*v[2]);
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const rotX = a => [1,0,0, 0,Math.cos(a),-Math.sin(a), 0,Math.sin(a),Math.cos(a)];
+const rotY = a => [Math.cos(a),0,Math.sin(a), 0,1,0, -Math.sin(a),0,Math.cos(a)];
+let view = mul(rotX(-0.5), rotY(-0.65)); // 上・前・右が見える初期角度
+
+const m3d = (m,t=[0,0,0]) =>
+  `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,${t[0]},${t[1]},${t[2]},1)`;
+
+const cubie = i => {
+  const s = state.subarray(i*12, i*12+12);
+  return {pos:[s[0],s[1],s[2]], m:Array.from(s.subarray(3,12))};
+};
+
+function build(){
+  let i = 0;
+  for (let x=-1;x<=1;x++) for (let y=-1;y<=1;y++) for (let z=-1;z<=1;z++){
+    if (!x && !y && !z) continue;
+    const el = document.createElement("div");
+    el.className = "cubie";
+    const home = [x,y,z];
+    FACES.forEach((f,k) => {
+      const face = document.createElement("div");
+      face.className = "face";
+      face.dataset.cubie = i; face.dataset.face = k;
+      if (home.some((v,a) => v && v === f.n[a])){
+        const sticker = document.createElement("i");
+        sticker.style.background = f.color;
+        face.appendChild(sticker);
+      }
+      el.appendChild(face);
+    });
+    cubeEl.appendChild(el); cubies.push(el); i++;
+  }
+}
+
+function layout(){
+  // 画面に収まる大きさを計算
+  size = Math.min(stage.clientWidth, stage.clientHeight) * 0.52 / 3;
+  cubies.forEach(el => [...el.children].forEach((face,k) => {
+    face.style.width = face.style.height = size + "px";
+    face.style.left = face.style.top = -size/2 + "px";
+    face.style.transform = `${FACES[k].css} translateZ(${size/2}px)`;
+  }));
+  render();
+}
+
+function render(turn){
+  cubeEl.style.transform = m3d(view);
+  cubies.forEach((el,i) => {
+    const c = cubie(i);
+    let t = m3d(c.m, c.pos.map(v => v*size));
+    if (turn && c.pos[turn.axis] === turn.layer){
+      const a = [0,0,0]; a[turn.axis] = 1;
+      t = `rotate3d(${a},${turn.angle}deg) ${t}`;
+    }
+    el.style.transform = t;
+  });
+}
+
+function turnLayer(axis, layer, dir, ms){
+  busy = true;
+  return new Promise(done => {
+    const start = performance.now();
+    (function step(now){
+      const p = Math.min(1, Math.max(0, (now-start)/ms));
+      if (p < 1){
+        render({axis, layer, angle: dir*90*(1-(1-p)**3)});
+        requestAnimationFrame(step);
+      } else {
+        wasm.rotate(axis, layer, dir);
+        render(); busy = false; done();
+      }
+    })(start);
+  });
+}
+
+function setStatus(text){ $("status").textContent = text; }
+let scrambled = false;
+
+// ---- 操作 ----
+let drag = null;
+stage.addEventListener("pointerdown", e => {
+  if (drag || !wasm) return;
+  const face = e.target.closest(".face");
+  drag = {id:e.pointerId, x:e.clientX, y:e.clientY, face: face && {...face.dataset}};
+  stage.setPointerCapture(e.pointerId);
+});
+
+stage.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.face){           // キューブの外: 本体を回す
+    orbit(dx, dy);
+    drag.x = e.clientX; drag.y = e.clientY;
+    return;
+  }
+  if (drag.done || busy || Math.hypot(dx,dy) < 14) return;
+  drag.done = true;
+  const c = cubie(+drag.face.cubie);
+  const n = apply(c.m, FACES[drag.face.face].n);   // 触った面の向き
+  // 面内の2方向のうち、画面上でスワイプに最も近いものを選ぶ
+  let best;
+  for (let a=0;a<3;a++){
+    if (n[a]) continue;
+    for (const s of [1,-1]){
+      const t = [0,0,0]; t[a] = s;
+      const v = apply(view, t);
+      const score = (v[0]*dx + v[1]*dy) / (Math.hypot(v[0],v[1]) || 1);
+      if (!best || score > best.score) best = {t, score};
+    }
+  }
+  const axisVec = cross(n, best.t);
+  const axis = axisVec.findIndex(v => v !== 0);
+  turnLayer(axis, c.pos[axis], axisVec[axis], 180).then(() => {
+    if (scrambled && wasm.isSolved()){ scrambled = false; setStatus("🎉 完成！"); }
+  });
+});
+
+const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+stage.addEventListener("pointerup", end);
+stage.addEventListener("pointercancel", end);
+
+function orbit(dx, dy){
+  view = mul(mul(rotY(dx*0.01), rotX(-dy*0.01)), view);
+  cubeEl.style.transform = m3d(view);
+}
+// PCのホイール・トラックパッドのスクロール
+stage.addEventListener("wheel", e => { e.preventDefault(); orbit(-e.deltaX*0.5, -e.deltaY*0.5); }, {passive:false});
+
+function lock(v){ $("scramble").disabled = $("reset").disabled = v; }
+
+$("scramble").addEventListener("click", async () => {
+  if (busy) return;
+  lock(true); busy = true; setStatus("崩しています…");
+  wasm.srand(crypto.getRandomValues(new Uint32Array(1))[0]);
+  for (let k=0;k<25;k++){
+    const m = wasm.randomMove();
+    await turnLayer(m/6|0, ((m%6)>>1) - 1, m%2 ? 1 : -1, 70);
+    busy = true;
+  }
+  busy = false; scrambled = true; lock(false); setStatus("そろえてみよう！");
+});
+
+$("reset").addEventListener("click", () => {
+  if (busy) return;
+  wasm.reset(); scrambled = false; render(); setStatus("スワイプで回転");
+});
+
+(async () => {
+  try {
+    const bytes = await (await fetch("cube.wasm")).arrayBuffer();
+    wasm = (await WebAssembly.instantiate(bytes)).instance.exports;
+    wasm.reset();
+    state = new Int32Array(wasm.memory.buffer, wasm.state(), 26*12);
+    build(); layout(); lock(false); setStatus("スワイプで回転");
+    new ResizeObserver(layout).observe(stage);
+  } catch (err) {
+    setStatus("読み込みに失敗しました"); console.error(err);
+  }
+})();
+</script>
+</body>
+</html>
